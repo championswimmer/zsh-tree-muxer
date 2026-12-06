@@ -21,12 +21,6 @@ if (( ! $+ZTM_AGENTS )); then
   typeset -ga ZTM_AGENTS=(claude codex pi opencode)
 fi
 
-if [[ ${ZTM_INIT_WT_SHELL:-1} == 1 ]] && (( $+commands[wt] && ! $+functions[wt] )); then
-  _ztm_wt_init=$(command wt config shell init zsh 2>/dev/null)
-  [[ -n $_ztm_wt_init ]] && eval "$_ztm_wt_init"
-  unset _ztm_wt_init
-fi
-
 _ztm_usage() {
   local caller=$1
   print -r -- "usage: $caller [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [<prompt/args...>]"

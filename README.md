@@ -87,7 +87,6 @@ plugins=(... zsh-tree-muxer)
 | `ZTM_REX_MODE` | `session` | `session` creates/reuses a Rex session per label; `window` opens a tab in the current/first session. |
 | `ZTM_REX_SERVER` | _(unset)_ | Optional Rex server target passed as `-S <server>`. |
 | `ZTM_WT_REQUIRE_PROJECT_CONFIG` | `0` | Set `1` to require `<repo>/.config/wt.toml` instead of accepting global Worktrunk config. |
-| `ZTM_INIT_WT_SHELL` | `1` | Evaluates `wt config shell init zsh` on load if `wt` is on `PATH` and not already wrapped. |
 
 ## Multiplexer Notes
 

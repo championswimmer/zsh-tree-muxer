@@ -90,19 +90,17 @@ else
   fail "plugin failed to load with minimal PATH"
 fi
 
-# 2b. ZTM_INIT_WT_SHELL=1 evaluates wt shell init when wt is on PATH
+# 2b. Plugin does not wrap or define a `wt` shell function even when `wt` is on PATH
 WT_INIT_BIN="$TMP_ROOT/wtinitbin"
 mkdir -p "$WT_INIT_BIN"
 cat > "$WT_INIT_BIN/wt" <<'EOF'
 #!/usr/bin/env zsh
-if [[ ${1-} == config && ${2-} == shell && ${3-} == init && ${4-} == zsh ]]; then
-  print -r -- 'wt() { print -r -- "wrapped-wt:$*"; }'
-fi
+print -r -- "vanilla-wt:$*"
 EOF
 chmod +x "$WT_INIT_BIN/wt"
-wt_wrap_out=$(PATH="$WT_INIT_BIN:$MIN_BIN" zsh -fc "source '$PLUGIN_FILE' && wt hello")
-assert_eq 0 $? "ZTM_INIT_WT_SHELL=1 loads wt wrapper"
-assert_eq "wrapped-wt:hello" "$wt_wrap_out" "wt shell wrapper evaluated on load"
+wt_wrap_out=$(PATH="$WT_INIT_BIN:$MIN_BIN" zsh -fc "source '$PLUGIN_FILE' && ! typeset -f wt >/dev/null 2>&1 && wt hello")
+assert_eq 0 $? "plugin does not wrap wt binary"
+assert_eq "vanilla-wt:hello" "$wt_wrap_out" "wt resolves directly to vanilla binary"
 
 # Setup fake git repo, fake worktree directory, and stub binaries
 REPO_DIR="$TMP_ROOT/repo"
@@ -483,7 +481,7 @@ for missing in herdr hc rex wt clove jq; do
     jq)    cmd=wthr ;;
   esac
   reset_logs
-  err=$(PATH="$NO_BIN" ZTM_INIT_WT_SHELL=0 zsh -fc "source '$PLUGIN_FILE'; cd '$REPO_DIR'; $cmd feat/team/my-feature" 2>&1)
+  err=$(PATH="$NO_BIN" zsh -fc "source '$PLUGIN_FILE'; cd '$REPO_DIR'; $cmd feat/team/my-feature" 2>&1)
   assert_eq 1 $? "missing $missing exits 1"
   assert_contains "$err" "not found on PATH" "missing $missing message"
   assert_file_empty_or_missing "$LOG_DIR/calls.log" "missing $missing aborts before calling tools"
