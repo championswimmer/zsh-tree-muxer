@@ -2,6 +2,17 @@
 
 An Oh My Zsh plugin that creates or reuses a Git worktree, opens it in a terminal multiplexer, and optionally launches an AI coding agent there.
 
+## Cheatsheets
+
+### Command Anatomy
+![Command Anatomy Cheatsheet](docs/cheatsheet-command-anatomy.png)
+
+### All 6 Combos & Tools
+![Six Worktree and Multiplexer Combos Cheatsheet](docs/cheatsheet-six-combos.png)
+
+### Flags & Passthrough Options
+![Flags and Passthrough Cheatsheet](docs/cheatsheet-flags-and-options.png)
+
 ## Commands
 
 | Short | Full | Worktree Manager | Multiplexer |
