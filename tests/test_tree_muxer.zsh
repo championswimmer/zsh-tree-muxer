@@ -84,11 +84,25 @@ for util in sed grep cat mkdir rm zsh; do
     ln -sf "${commands[$util]}" "$MIN_BIN/$util"
   fi
 done
-if PATH="$MIN_BIN" zsh -fc "source '$PLUGIN_FILE' && typeset -f wthr wthc wtrx clhr clhc clrx >/dev/null"; then
+if PATH="$MIN_BIN" zsh -fc "source '$PLUGIN_FILE' && typeset -f wthr wthc wtrx clhr clhc clrx worktrunk-herdr worktrunk-hc worktrunk-rex clove-herdr clove-hc clove-rex >/dev/null"; then
   pass
 else
   fail "plugin failed to load with minimal PATH"
 fi
+
+# 2b. ZTM_INIT_WT_SHELL=1 evaluates wt shell init when wt is on PATH
+WT_INIT_BIN="$TMP_ROOT/wtinitbin"
+mkdir -p "$WT_INIT_BIN"
+cat > "$WT_INIT_BIN/wt" <<'EOF'
+#!/usr/bin/env zsh
+if [[ ${1-} == config && ${2-} == shell && ${3-} == init && ${4-} == zsh ]]; then
+  print -r -- 'wt() { print -r -- "wrapped-wt:$*"; }'
+fi
+EOF
+chmod +x "$WT_INIT_BIN/wt"
+wt_wrap_out=$(PATH="$WT_INIT_BIN:$MIN_BIN" zsh -fc "source '$PLUGIN_FILE' && wt hello")
+assert_eq 0 $? "ZTM_INIT_WT_SHELL=1 loads wt wrapper"
+assert_eq "wrapped-wt:hello" "$wt_wrap_out" "wt shell wrapper evaluated on load"
 
 # Setup fake git repo, fake worktree directory, and stub binaries
 REPO_DIR="$TMP_ROOT/repo"
@@ -272,8 +286,8 @@ unset ZTM_USE_TUI_COMPAT_CODING_AGENT HERDR_USE_TUI_COMPAT_CODING_AGENT ZTM_REX_
 source "$PLUGIN_FILE"
 cd "$REPO_DIR"
 
-# 3. Help flags for all 6 commands
-for cmd in wthr wthc wtrx clhr clhc clrx; do
+# 3. Help flags for all 12 commands (short and expanded)
+for cmd in wthr wthc wtrx clhr clhc clrx worktrunk-herdr worktrunk-hc worktrunk-rex clove-herdr clove-hc clove-rex; do
   out=$($cmd -h)
   assert_eq 0 $? "$cmd -h exit code"
   assert_contains "$out" "$cmd" "$cmd -h mentions command"
@@ -283,7 +297,7 @@ for cmd in wthr wthc wtrx clhr clhc clrx; do
 done
 
 # 4. Missing args -> exit 2
-for cmd in wthr wthc wtrx clhr clhc clrx; do
+for cmd in wthr wthc wtrx clhr clhc clrx worktrunk-herdr worktrunk-hc worktrunk-rex clove-herdr clove-hc clove-rex; do
   $cmd >/dev/null 2>&1
   assert_eq 2 $? "$cmd with no args exits 2"
   $cmd claude >/dev/null 2>&1
@@ -294,8 +308,14 @@ done
 reset_logs
 err=$(wthr feat/team/my-feature "unexpected prompt" 2>&1)
 assert_eq 2 $? "no agent with prompt exits 2"
-assert_contains "$err" "unexpected arguments without an agent" "no agent prompt error message"
+assert_contains "$err" "wthr: unexpected arguments without an agent" "no agent prompt error message"
 assert_file_empty_or_missing "$LOG_DIR/calls.log" "no worktree tool called on arg error"
+
+reset_logs
+err=$(clove-rex feat/team/my-feature "unexpected prompt" 2>&1)
+assert_eq 2 $? "clove-rex no agent with prompt exits 2"
+assert_contains "$err" "clove-rex: unexpected arguments without an agent" "expanded cmd error reports caller name"
+assert_file_empty_or_missing "$LOG_DIR/calls.log" "clove-rex no worktree tool called on arg error"
 
 # 6. All 6 combos: agent + slashed branch + quoted prompt
 reset_logs
@@ -463,7 +483,7 @@ for missing in herdr hc rex wt clove jq; do
     jq)    cmd=wthr ;;
   esac
   reset_logs
-  err=$(PATH="$NO_BIN" zsh -fc "source '$PLUGIN_FILE'; cd '$REPO_DIR'; $cmd feat/team/my-feature" 2>&1)
+  err=$(PATH="$NO_BIN" ZTM_INIT_WT_SHELL=0 zsh -fc "source '$PLUGIN_FILE'; cd '$REPO_DIR'; $cmd feat/team/my-feature" 2>&1)
   assert_eq 1 $? "missing $missing exits 1"
   assert_contains "$err" "not found on PATH" "missing $missing message"
   assert_file_empty_or_missing "$LOG_DIR/calls.log" "missing $missing aborts before calling tools"
@@ -496,6 +516,45 @@ reset_logs
 err=$(cd "$TMP_ROOT" && wthr feat/team/my-feature 2>&1)
 assert_eq 1 $? "outside git repo exits 1"
 assert_contains "$err" "not inside a git repository" "outside git repo message"
+
+# 17. All 6 expanded commands dispatch end-to-end
+reset_logs
+out=$(worktrunk-herdr claude feat/team/my-feature "Fix auth bug")
+assert_eq 0 $? "worktrunk-herdr claude exit 0"
+assert_file_contains "$LOG_DIR/calls.log" "wt:switch --create feat/team/my-feature --no-cd --yes --format json" "worktrunk-herdr wt call"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:worktree open --cwd $REPO_DIR --path $WT_TARGET --label my-feature --focus" "worktrunk-herdr herdr open"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:pane run pane-42 claude 'Fix auth bug'" "worktrunk-herdr pane run"
+
+reset_logs
+out=$(worktrunk-hc claude feat/team/my-feature "Fix auth bug")
+assert_eq 0 $? "worktrunk-hc claude exit 0"
+assert_file_contains "$LOG_DIR/calls.log" "wt:switch --create feat/team/my-feature --no-cd --yes --format json" "worktrunk-hc wt call"
+assert_file_contains "$LOG_DIR/calls.log" "hc:run --bg --json --no-parent --keep --name my-feature --cwd $WT_TARGET -- claude Fix auth bug" "worktrunk-hc hc run"
+
+reset_logs
+out=$(worktrunk-rex claude feat/team/my-feature "Fix auth bug")
+assert_eq 0 $? "worktrunk-rex claude exit 0"
+assert_file_contains "$LOG_DIR/calls.log" "wt:switch --create feat/team/my-feature --no-cd --yes --format json" "worktrunk-rex wt call"
+assert_file_contains "$LOG_DIR/calls.log" "rex:new|my-feature|-c|$WT_TARGET|--window|my-feature|--interactive|--json|--|claude|Fix auth bug" "worktrunk-rex rex new"
+
+reset_logs
+out=$(clove-herdr claude feat/team/my-feature "Fix auth bug")
+assert_eq 0 $? "clove-herdr claude exit 0"
+assert_file_contains "$LOG_DIR/calls.log" "clove:new --no-cd --json feat/team/my-feature" "clove-herdr clove new"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:worktree open --cwd $REPO_DIR --path $CL_TARGET --label my-feature --focus" "clove-herdr herdr open"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:pane run pane-42 claude 'Fix auth bug'" "clove-herdr pane run"
+
+reset_logs
+out=$(clove-hc claude feat/team/my-feature "Fix auth bug")
+assert_eq 0 $? "clove-hc claude exit 0"
+assert_file_contains "$LOG_DIR/calls.log" "clove:new --no-cd --json feat/team/my-feature" "clove-hc clove new"
+assert_file_contains "$LOG_DIR/calls.log" "hc:run --bg --json --no-parent --keep --name my-feature --cwd $CL_TARGET -- claude Fix auth bug" "clove-hc hc run"
+
+reset_logs
+out=$(clove-rex claude feat/team/my-feature "Fix auth bug")
+assert_eq 0 $? "clove-rex claude exit 0"
+assert_file_contains "$LOG_DIR/calls.log" "clove:new --no-cd --json feat/team/my-feature" "clove-rex clove new"
+assert_file_contains "$LOG_DIR/calls.log" "rex:new|my-feature|-c|$CL_TARGET|--window|my-feature|--interactive|--json|--|claude|Fix auth bug" "clove-rex rex new"
 
 print -r -- "Tests complete: $PASS_COUNT passed, $FAIL_COUNT failed"
 (( FAIL_COUNT == 0 ))

@@ -1,83 +1,100 @@
 # zsh-tree-muxer
 
-An Oh My Zsh plugin that bridges Git worktree managers (**Worktrunk**, **Clove**) with terminal multiplexers (**Herdr Classic 1.0**, **Herdr Core / Herdr 2**, **Rex**) and AI coding agents.
+An Oh My Zsh plugin that creates or reuses a Git worktree, opens it in a terminal multiplexer, and optionally launches an AI coding agent there.
 
-## Supported Combinations
+## Commands
 
-| Command | Worktree Manager | Multiplexer |
-|---|---|---|
-| `wthr` | [Worktrunk](https://worktrunk.dev) (`wt`) | [Herdr Classic 1.0](https://herdr.dev) (`herdr`) |
-| `wthc` | [Worktrunk](https://worktrunk.dev) (`wt`) | [Herdr Core / Herdr 2](https://herdr.dev) (`hc`) |
-| `wtrx` | [Worktrunk](https://worktrunk.dev) (`wt`) | [Rex](https://www.superlogical.com/rex) (`rex`) |
-| `clhr` | [Clove](https://clove.fast) (`clove`) | [Herdr Classic 1.0](https://herdr.dev) (`herdr`) |
-| `clhc` | [Clove](https://clove.fast) (`clove`) | [Herdr Core / Herdr 2](https://herdr.dev) (`hc`) |
-| `clrx` | [Clove](https://clove.fast) (`clove`) | [Rex](https://www.superlogical.com/rex) (`rex`) |
+| Short | Full | Worktree Manager | Multiplexer |
+|---|---|---|---|
+| `wthr` | `worktrunk-herdr` | [Worktrunk](https://worktrunk.dev) (`wt`) | [Herdr Classic](https://herdr.dev) (`herdr`) |
+| `wthc` | `worktrunk-hc` | [Worktrunk](https://worktrunk.dev) (`wt`) | [Herdr Core](https://herdr.dev) (`hc`) |
+| `wtrx` | `worktrunk-rex` | [Worktrunk](https://worktrunk.dev) (`wt`) | [Rex](https://www.superlogical.com/rex) (`rex`) |
+| `clhr` | `clove-herdr` | [Clove](https://clove.fast) (`clove`) | [Herdr Classic](https://herdr.dev) (`herdr`) |
+| `clhc` | `clove-hc` | [Clove](https://clove.fast) (`clove`) | [Herdr Core](https://herdr.dev) (`hc`) |
+| `clrx` | `clove-rex` | [Clove](https://clove.fast) (`clove`) | [Rex](https://www.superlogical.com/rex) (`rex`) |
 
-## Usage
+## Syntax
 
 ```sh
 <cmd> [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [<prompt / agent args...>]
 ```
 
-Examples:
+- **`<agent>`** (optional): `claude`, `codex`, `pi`, or `opencode` (customizable via `ZTM_AGENTS`).
+- **`<branch>`**: full branch name (e.g. `feat/auth/login`), PR/MR ref (`pr:123` / `mr:123` / URL for `wt`), or existing branch/clone.
+- **`--base`, `-b <ref>`**: start point when creating a new branch (rejected if the branch or clone already exists).
+- **`--space`, `-s <name>`**: override the multiplexer space, terminal, or session name.
+- **`--`**: pass all remaining arguments verbatim to the agent.
+
+### Rules
+
+- **Label naming**: slashed branches keep their full name in Git/`wt`/`clove`, while the multiplexer label defaults to the last `/`-separated segment (`feat/auth/login` → `login`).
+- **No-agent safety**: omitting `<agent>` rejects any trailing prompt/arguments (`exit 2`) before touching worktrees.
+- **Pre-flight checks**: verifies `jq`, the target multiplexer binary, the target worktree binary, a Git repo, and repo initialization (`wt config create` / `clove init`) before mutating state. Binaries are checked at call time, so `PATH` entries added later in `~/.zshrc` work normally.
+
+## Examples
 
 ```sh
-# Open a Worktrunk worktree in Herdr Classic, no agent
+# Open a Worktrunk worktree in Herdr Classic (shell only)
 wthr feat/auth/login
 
-# Open a Clove clone in Herdr Core and start Claude Code with a prompt
-clhc claude feat/auth/login "Implement OAuth callback"
+# Create a Clove clone in Herdr Core and start Claude Code
+clove-hc claude feat/auth/login "Implement OAuth callback"
 
-# Open a Worktrunk worktree in Rex and start Codex with unquoted prompt
+# Launch Codex in a Worktrunk + Rex session with an unquoted prompt
 wtrx codex fix/billing/rounding fix rounding bug in invoice total
 
-# Specify base branch and custom space/session name, pass agent flags after --
-clrx pi feat/new-ui --base main --space ui-work -- --model sonnet "Build header"
+# Create from a base branch, custom space name, and raw agent flags
+worktrunk-rex pi feat/new-ui -b main -s ui-work -- --model sonnet "Build header"
+
+# Check out an existing PR in Clove + Herdr Classic
+clhr feat/pr-fix -s review
 ```
 
-### Branch naming
-
-Slashed branches such as `feat/auth/login` are passed in full to `wt` / `clove` / `git`, while the multiplexer space/terminal/session name defaults to only the last `/`-separated segment (`login`). Pass `--space <name>` (or `-s <name>`) to override it.
-
-### No-agent mode
-
-If no recognized agent is passed as the first argument, trailing prompt/agent arguments are rejected (exit code `2`), and only the worktree + multiplexer space/terminal/session is created or focused.
-
-## Requirements
-
-- `zsh` + `oh-my-zsh`
-- `jq` on `PATH`
-- The worktree CLI (`wt` and/or `clove`) initialized for your repository (`wt config create` / `wt config create --project` or `clove init`)
-- The multiplexer CLI (`herdr`, `hc`, and/or `rex`) on `PATH`
-
-Missing binaries or uninitialized repositories are checked at command invocation time with clear error messages, so the plugin always loads cleanly even if some tools are absent or added to `PATH` later in `~/.zshrc`.
-
 ## Install
+
+### Oh My Zsh (manual or submodule)
 
 ```sh
 git clone https://github.com/championswimmer/zsh-tree-muxer \
   ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zsh-tree-muxer
 ```
 
-Then add `zsh-tree-muxer` to `plugins=(...)` in `~/.zshrc`:
+Or as a submodule inside `~/.oh-my-zsh`:
+
+```sh
+git submodule add https://github.com/championswimmer/zsh-tree-muxer.git \
+  custom/plugins/zsh-tree-muxer
+```
+
+Enable in `~/.zshrc`:
 
 ```zsh
 plugins=(... zsh-tree-muxer)
 ```
 
+### Requirements
+
+- `zsh` and `jq`
+- Worktrunk (`wt`) and/or Clove (`clove`) initialized for the target repo
+- Herdr (`herdr`), Herdr Core (`hc`), and/or Rex (`rex`) on `PATH`
+
 ## Configuration
 
-- `ZTM_AGENTS` — array of recognized coding agents. Default: `(claude codex pi opencode)`.
-- `ZTM_USE_TUI_COMPAT_CODING_AGENT` (falls back to `HERDR_USE_TUI_COMPAT_CODING_AGENT`, default `0`) — set to `1` to enable scrollback-compatible agent flags (`codex --no-alt-screen`, `pi --tui-mode regular`, `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`).
-- `ZTM_REX_MODE` — `session` (default: create or reuse a Rex session named after the space/branch) or `window` (open a window inside the current/first Rex session).
-- `ZTM_REX_SERVER` — optional Rex server target passed as `-S <server>`.
-- `ZTM_WT_REQUIRE_PROJECT_CONFIG` — set to `1` to require `<repo>/.config/wt.toml` instead of accepting Worktrunk user/system config.
+| Variable | Default | Purpose |
+|---|---|---|
+| `ZTM_AGENTS` | `(claude codex pi opencode)` | Recognized agent names as first argument. |
+| `ZTM_USE_TUI_COMPAT_CODING_AGENT` | `HERDR_USE_TUI_COMPAT_CODING_AGENT` or `0` | Set `1` for scrollback-friendly flags (`codex --no-alt-screen`, `pi --tui-mode regular`, `CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1`). |
+| `ZTM_REX_MODE` | `session` | `session` creates/reuses a Rex session per label; `window` opens a tab in the current/first session. |
+| `ZTM_REX_SERVER` | _(unset)_ | Optional Rex server target passed as `-S <server>`. |
+| `ZTM_WT_REQUIRE_PROJECT_CONFIG` | `0` | Set `1` to require `<repo>/.config/wt.toml` instead of accepting global Worktrunk config. |
+| `ZTM_INIT_WT_SHELL` | `1` | Evaluates `wt config shell init zsh` on load if `wt` is on `PATH` and not already wrapped. |
 
-## Multiplexer Behavior
+## Multiplexer Notes
 
-- **Herdr Classic (`hr`)**: Uses `herdr worktree open` and `herdr pane run`.
-- **Herdr Core (`hc`)**: Sanitizes names to `[a-z0-9_-]` (max 32 chars), runs `hc run --bg --no-parent --keep`, and automatically injects `--no-daemon` when launching `codex`. Reuses an existing terminal if running in the same worktree path.
-- **Rex (`rx`)**: Creates or reuses a Rex session (or window when `ZTM_REX_MODE=window`), starts agents with `--interactive` so user shell PATHs are available, and best-effort selects the session in a connected Rex app client when one is attached.
+- **`herdr`**: calls `herdr worktree open` and `herdr pane run`.
+- **`hc`**: sanitizes names to `[a-z0-9_-]` (max 32 chars), launches with `--bg --no-parent --keep`, reuses matching same-cwd terminals, and adds `--no-daemon` for `codex`.
+- **`rex`**: launches agents with `--interactive` (so `~/.zshrc` `PATH` additions are available) and best-effort focuses the session when a single Rex app client is connected.
+- **`opencode`**: bare prompt arguments are passed via `--prompt`; use `--` to pass raw flags.
 
 ## Testing
 
@@ -87,4 +104,4 @@ zsh tests/test_tree_muxer.zsh
 
 ## License
 
-MIT
+[MIT](LICENSE)

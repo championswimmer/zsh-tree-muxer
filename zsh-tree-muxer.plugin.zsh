@@ -9,16 +9,22 @@
 #   hc = Herdr Core / 2    (https://herdr.dev)
 #   rx = Rex               (https://www.superlogical.com/rex)
 #
-# Commands:
-#   wthr [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   wthc [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   wtrx [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   clhr [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   clhc [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   clrx [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
+# Commands (short and full names):
+#   wthr / worktrunk-herdr [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
+#   wthc / worktrunk-hc    [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
+#   wtrx / worktrunk-rex   [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
+#   clhr / clove-herdr     [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
+#   clhc / clove-hc        [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
+#   clrx / clove-rex       [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
 
 if (( ! $+ZTM_AGENTS )); then
   typeset -ga ZTM_AGENTS=(claude codex pi opencode)
+fi
+
+if [[ ${ZTM_INIT_WT_SHELL:-1} == 1 ]] && (( $+commands[wt] && ! $+functions[wt] )); then
+  _ztm_wt_init=$(command wt config shell init zsh 2>/dev/null)
+  [[ -n $_ztm_wt_init ]] && eval "$_ztm_wt_init"
+  unset _ztm_wt_init
 fi
 
 _ztm_usage() {
@@ -553,12 +559,18 @@ _ztm_dispatch() {
   esac
 }
 
-wthr() { _ztm_dispatch wthr wt hr "$@"; }
-wthc() { _ztm_dispatch wthc wt hc "$@"; }
-wtrx() { _ztm_dispatch wtrx wt rx "$@"; }
-clhr() { _ztm_dispatch clhr cl hr "$@"; }
-clhc() { _ztm_dispatch clhc cl hc "$@"; }
-clrx() { _ztm_dispatch clrx cl rx "$@"; }
+wthr()            { _ztm_dispatch wthr            wt hr "$@"; }
+wthc()            { _ztm_dispatch wthc            wt hc "$@"; }
+wtrx()            { _ztm_dispatch wtrx            wt rx "$@"; }
+clhr()            { _ztm_dispatch clhr            cl hr "$@"; }
+clhc()            { _ztm_dispatch clhc            cl hc "$@"; }
+clrx()            { _ztm_dispatch clrx            cl rx "$@"; }
+worktrunk-herdr() { _ztm_dispatch worktrunk-herdr wt hr "$@"; }
+worktrunk-hc()    { _ztm_dispatch worktrunk-hc    wt hc "$@"; }
+worktrunk-rex()   { _ztm_dispatch worktrunk-rex   wt rx "$@"; }
+clove-herdr()     { _ztm_dispatch clove-herdr     cl hr "$@"; }
+clove-hc()        { _ztm_dispatch clove-hc        cl hc "$@"; }
+clove-rex()       { _ztm_dispatch clove-rex       cl rx "$@"; }
 
 # --- completion ----------------------------------------------------------------
 _ztm_complete_local_branch() {
@@ -588,5 +600,7 @@ _ztm_complete() {
 }
 
 if (( $+functions[compdef] )); then
-  compdef _ztm_complete wthr wthc wtrx clhr clhc clrx
+  compdef _ztm_complete \
+    wthr wthc wtrx clhr clhc clrx \
+    worktrunk-herdr worktrunk-hc worktrunk-rex clove-herdr clove-hc clove-rex
 fi
