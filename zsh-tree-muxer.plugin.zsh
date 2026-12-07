@@ -10,20 +10,117 @@
 #   rx = Rex               (https://www.superlogical.com/rex)
 #
 # Commands (short and full names):
-#   wthr / worktrunk-herdr [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   wthc / worktrunk-hc    [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   wtrx / worktrunk-rex   [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   clhr / clove-herdr     [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   clhc / clove-hc        [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
-#   clrx / clove-rex       [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [prompt/args...]
+#   wthr  / worktrunk-herdr [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [prompt/args...]
+#   wthc  / worktrunk-hc    [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [prompt/args...]
+#   wtrx  / worktrunk-rex   [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [prompt/args...]
+#   wtmux / worktrunk-mux   [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [prompt/args...]
+#   clhr  / clove-herdr     [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [prompt/args...]
+#   clhc  / clove-hc        [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [prompt/args...]
+#   clrx  / clove-rex       [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [prompt/args...]
+#   clmux / clove-mux       [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [prompt/args...]
 
 if (( ! $+ZTM_AGENTS )); then
   typeset -ga ZTM_AGENTS=(claude codex pi opencode)
 fi
 
+_ztm_mux_desc() {
+  case $1 in
+    hr)   print -r -- 'Herdr Classic 1.0 (herdr)' ;;
+    hc)   print -r -- 'Herdr Core (hc)' ;;
+    rx)   print -r -- 'Rex (rex)' ;;
+    auto) print -r -- 'the active multiplexer (herdr, hc, or rex)' ;;
+  esac
+}
+
+_ztm_cmd_for() {
+  local caller=$1 tree=$2 mux=$3
+  local expanded=0
+  [[ $caller == (worktrunk-*|clove-*) ]] && expanded=1
+
+  local prefix suffix
+  if (( expanded )); then
+    case $tree in
+      wt) prefix='worktrunk-' ;;
+      cl) prefix='clove-' ;;
+    esac
+    case $mux in
+      hr)   suffix='herdr' ;;
+      hc)   suffix='hc' ;;
+      rx)   suffix='rex' ;;
+      auto) suffix='mux' ;;
+    esac
+  else
+    prefix=$tree
+    case $mux in
+      hr|hc|rx) suffix=$mux ;;
+      auto)     suffix='mux' ;;
+    esac
+  fi
+
+  print -r -- "${prefix}${suffix}"
+}
+
+_ztm_warn() {
+  local use_color=0
+  case ${ZTM_COLOR:-auto} in
+    always) use_color=1 ;;
+    never)  use_color=0 ;;
+    *)
+      if [[ -t 2 && -z ${NO_COLOR+x} ]]; then
+        use_color=1
+      fi
+      ;;
+  esac
+
+  local first=$1
+  shift
+  if (( use_color )); then
+    print -u2 -r -- $'\e[1;33m'"warning:"$'\e[0m\e[33m'" $first"$'\e[0m'
+    local line
+    for line in "$@"; do
+      print -u2 -r -- $'\e[33m'"$line"$'\e[0m'
+    done
+  else
+    print -u2 -r -- "warning: $first"
+    local line
+    for line in "$@"; do
+      print -u2 -r -- "$line"
+    done
+  fi
+}
+
+# Detect the active multiplexer in pure zsh and set reply_mux (hr | hc | rx | '').
+_ztm_current_mux() {
+  reply_mux=''
+  local -a hits=()
+  [[ ${HERDR_ENV:-} == 1 || -n ${HERDR_PANE_ID:-} ]] && hits+=(hr)
+  [[ -n ${HC_TERMINAL_ID:-} ]]                       && hits+=(hc)
+  [[ -n ${REX_BLOCK:-} ]]                            && hits+=(rx)
+
+  if (( $#hits == 1 )); then
+    reply_mux=${hits[1]}
+  elif (( $#hits > 1 )); then
+    case ${TERM_PROGRAM:-} in
+      herdr)   reply_mux=hr ;;
+      rex)     reply_mux=rx ;;
+      ghostty) (( ${hits[(Ie)hc]} )) && reply_mux=hc ;;
+    esac
+  fi
+}
+
+# Normalize a multiplexer name into reply_mux (hr | hc | rx).
+_ztm_normalize_mux() {
+  case ${1:l} in
+    hr|herdr)      reply_mux=hr ;;
+    hc|herdr-core) reply_mux=hc ;;
+    rx|rex)        reply_mux=rx ;;
+    *)             reply_mux=''; return 1 ;;
+  esac
+}
+
 _ztm_usage() {
   local caller=$1
-  print -r -- "usage: $caller [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [<prompt/args...>]"
+  print -r -- "usage: $caller [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [<prompt/args...>]"
 }
 
 _ztm_help() {
@@ -33,14 +130,11 @@ _ztm_help() {
     wt) tree_desc='Worktrunk (wt)' ;;
     cl) tree_desc='Clove (clove)' ;;
   esac
-  case $mux in
-    hr) mux_desc='Herdr Classic 1.0 (herdr)' ;;
-    hc) mux_desc='Herdr Core (hc)' ;;
-    rx) mux_desc='Rex (rex)' ;;
-  esac
+  mux_desc=$(_ztm_mux_desc "$mux")
   print -r -- "$caller — open a $tree_desc worktree in $mux_desc and optionally start an agent
-  $caller [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [<prompt/args...>]
+  $caller [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [<prompt/args...>]
   name:   --space/-s, else last '/'-separated segment of <branch>
+  force:  --force allows running a different multiplexer from inside an active one
   agents: ${ZTM_AGENTS[*]}"
 }
 
@@ -434,6 +528,12 @@ _ztm_dispatch() {
   local caller=$1 tree=$2 mux=$3
   shift 3
 
+  local force=0
+  while [[ ${1-} == --force ]]; do
+    force=1
+    shift
+  done
+
   if [[ ${1-} == (-h|--help) ]]; then
     _ztm_help "$caller" "$tree" "$mux"
     return 0
@@ -444,6 +544,11 @@ _ztm_dispatch() {
     agent=$1
     shift
   fi
+
+  while [[ ${1-} == --force ]]; do
+    force=1
+    shift
+  done
 
   if (( $# < 1 )); then
     print -u2 "$(_ztm_usage "$caller")"
@@ -471,6 +576,8 @@ _ztm_dispatch() {
         label=${1#--space=}
         [[ -n $label ]] || { print -u2 "$caller: --space requires a space name"; return 2; }
         shift ;;
+      --force)
+        force=1; shift ;;
       --)
         passthrough=1
         shift
@@ -491,6 +598,42 @@ _ztm_dispatch() {
     local stripped=${branch%/}
     label=${stripped##*/}
     [[ -n $label ]] || label=$branch
+  fi
+
+  # Resolve generic mux commands and block cross-multiplexer calls before touching tools/worktrees.
+  local reply_mux='' current_mux=''
+  _ztm_current_mux
+  current_mux=$reply_mux
+
+  if [[ $mux == auto ]]; then
+    if [[ -n $current_mux ]]; then
+      mux=$current_mux
+    elif [[ -n ${ZTM_DEFAULT_MUX:-} ]]; then
+      if ! _ztm_normalize_mux "$ZTM_DEFAULT_MUX"; then
+        print -u2 -r -- "$caller: invalid ZTM_DEFAULT_MUX '$ZTM_DEFAULT_MUX' (expected: hr/herdr, hc, or rx/rex)"
+        return 1
+      fi
+      mux=$reply_mux
+    else
+      local cmd_hr cmd_hc cmd_rx
+      cmd_hr=$(_ztm_cmd_for "$caller" "$tree" hr)
+      cmd_hc=$(_ztm_cmd_for "$caller" "$tree" hc)
+      cmd_rx=$(_ztm_cmd_for "$caller" "$tree" rx)
+      _ztm_warn \
+        "$caller: no active multiplexer detected in this shell (not inside herdr, hc, or rex)" \
+        "  use '$cmd_hr', '$cmd_hc', or '$cmd_rx' explicitly, or set ZTM_DEFAULT_MUX=hr|hc|rx"
+      return 1
+    fi
+  elif [[ -n $current_mux && $current_mux != $mux && $force -eq 0 ]]; then
+    local cur_desc target_desc alt_cmd auto_cmd
+    cur_desc=$(_ztm_mux_desc "$current_mux")
+    target_desc=$(_ztm_mux_desc "$mux")
+    alt_cmd=$(_ztm_cmd_for "$caller" "$tree" "$current_mux")
+    auto_cmd=$(_ztm_cmd_for "$caller" "$tree" auto)
+    _ztm_warn \
+      "$caller: blocked because this shell is inside $cur_desc, not $target_desc" \
+      "  use '$alt_cmd' (or '$auto_cmd') for this shell, or pass --force to run $target_desc anyway"
+    return 1
   fi
 
   # Pre-flight binary and git repository checks before mutating any worktree/clone.
@@ -556,15 +699,19 @@ _ztm_dispatch() {
 wthr()            { _ztm_dispatch wthr            wt hr "$@"; }
 wthc()            { _ztm_dispatch wthc            wt hc "$@"; }
 wtrx()            { _ztm_dispatch wtrx            wt rx "$@"; }
+wtmux()           { _ztm_dispatch wtmux           wt auto "$@"; }
 clhr()            { _ztm_dispatch clhr            cl hr "$@"; }
 clhc()            { _ztm_dispatch clhc            cl hc "$@"; }
 clrx()            { _ztm_dispatch clrx            cl rx "$@"; }
+clmux()           { _ztm_dispatch clmux           cl auto "$@"; }
 worktrunk-herdr() { _ztm_dispatch worktrunk-herdr wt hr "$@"; }
 worktrunk-hc()    { _ztm_dispatch worktrunk-hc    wt hc "$@"; }
 worktrunk-rex()   { _ztm_dispatch worktrunk-rex   wt rx "$@"; }
+worktrunk-mux()   { _ztm_dispatch worktrunk-mux   wt auto "$@"; }
 clove-herdr()     { _ztm_dispatch clove-herdr     cl hr "$@"; }
 clove-hc()        { _ztm_dispatch clove-hc        cl hc "$@"; }
 clove-rex()       { _ztm_dispatch clove-rex       cl rx "$@"; }
+clove-mux()       { _ztm_dispatch clove-mux       cl auto "$@"; }
 
 # --- completion ----------------------------------------------------------------
 _ztm_complete_local_branch() {
@@ -573,12 +720,19 @@ _ztm_complete_local_branch() {
 }
 
 _ztm_complete() {
-  local i=2
-  (( ${ZTM_AGENTS[(Ie)${words[2]-}]} )) && i=3
-  if (( CURRENT == 2 )); then
-    _describe -t agents agent ZTM_AGENTS
-    _ztm_complete_local_branch
-  elif (( CURRENT == i )); then
+  local i=2 has_agent=0
+  while (( i <= $#words )) && [[ ${words[i]-} == --force ]]; do
+    (( i++ ))
+  done
+  if (( ${ZTM_AGENTS[(Ie)${words[i]-}]} )); then
+    has_agent=1
+    (( i++ ))
+  fi
+  while (( i <= $#words )) && [[ ${words[i]-} == --force ]]; do
+    (( i++ ))
+  done
+  if (( CURRENT == i )); then
+    (( has_agent )) || _describe -t agents agent ZTM_AGENTS
     _ztm_complete_local_branch
   elif [[ ${words[CURRENT-1]-} == (-b|--base) ]]; then
     _ztm_complete_local_branch
@@ -589,12 +743,14 @@ _ztm_complete() {
       '--base[base branch]:branch' \
       '-b[base branch]:branch' \
       '--space[space or session name]:name' \
-      '-s[space or session name]:name'
+      '-s[space or session name]:name' \
+      '--force[allow running a different multiplexer than the current shell]'
   fi
 }
 
 if (( $+functions[compdef] )); then
   compdef _ztm_complete \
-    wthr wthc wtrx clhr clhc clrx \
-    worktrunk-herdr worktrunk-hc worktrunk-rex clove-herdr clove-hc clove-rex
+    wthr wthc wtrx wtmux clhr clhc clrx clmux \
+    worktrunk-herdr worktrunk-hc worktrunk-rex worktrunk-mux \
+    clove-herdr clove-hc clove-rex clove-mux
 fi

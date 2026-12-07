@@ -20,24 +20,29 @@ An Oh My Zsh plugin that creates or reuses a Git worktree, opens it in a termina
 | `wthr` | `worktrunk-herdr` | [Worktrunk](https://worktrunk.dev) (`wt`) | [Herdr Classic](https://herdr.dev) (`herdr`) |
 | `wthc` | `worktrunk-hc` | [Worktrunk](https://worktrunk.dev) (`wt`) | [Herdr Core](https://herdr.dev) (`hc`) |
 | `wtrx` | `worktrunk-rex` | [Worktrunk](https://worktrunk.dev) (`wt`) | [Rex](https://www.superlogical.com/rex) (`rex`) |
+| `wtmux` | `worktrunk-mux` | [Worktrunk](https://worktrunk.dev) (`wt`) | Auto-detected (`herdr` / `hc` / `rex`) |
 | `clhr` | `clove-herdr` | [Clove](https://clove.fast) (`clove`) | [Herdr Classic](https://herdr.dev) (`herdr`) |
 | `clhc` | `clove-hc` | [Clove](https://clove.fast) (`clove`) | [Herdr Core](https://herdr.dev) (`hc`) |
 | `clrx` | `clove-rex` | [Clove](https://clove.fast) (`clove`) | [Rex](https://www.superlogical.com/rex) (`rex`) |
+| `clmux` | `clove-mux` | [Clove](https://clove.fast) (`clove`) | Auto-detected (`herdr` / `hc` / `rex`) |
 
 ## Syntax
 
 ```sh
-<cmd> [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--] [<prompt / agent args...>]
+<cmd> [<agent>] <branch> [--base|-b <ref>] [--space|-s <name>] [--force] [--] [<prompt / agent args...>]
 ```
 
 - **`<agent>`** (optional): `claude`, `codex`, `pi`, or `opencode` (customizable via `ZTM_AGENTS`).
 - **`<branch>`**: full branch name (e.g. `feat/auth/login`), PR/MR ref (`pr:123` / `mr:123` / URL for `wt`), or existing branch/clone.
 - **`--base`, `-b <ref>`**: start point when creating a new branch (rejected if the branch or clone already exists).
 - **`--space`, `-s <name>`**: override the multiplexer space, terminal, or session name.
+- **`--force`**: allow running a different multiplexer from inside an active multiplexer session (overrides the cross-multiplexer guard).
 - **`--`**: pass all remaining arguments verbatim to the agent.
 
 ### Rules
 
+- **Cross-multiplexer guard**: running a command for one multiplexer from inside another (`HERDR_ENV=1`/`HERDR_PANE_ID` for `herdr`, `HC_TERMINAL_ID` for `hc`, `REX_BLOCK` for `rex`, using `TERM_PROGRAM` as tie-breaker if multiple markers are present) is blocked before touching worktrees with a yellow warning, suggested commands for the current shell, and the `--force` override hint.
+- **Generic mux commands**: `wtmux` / `worktrunk-mux` and `clmux` / `clove-mux` auto-detect the current shell's multiplexer (or fall back to `ZTM_DEFAULT_MUX` when run outside a multiplexer).
 - **Label naming**: slashed branches keep their full name in Git/`wt`/`clove`, while the multiplexer label defaults to the last `/`-separated segment (`feat/auth/login` → `login`).
 - **No-agent safety**: omitting `<agent>` rejects any trailing prompt/arguments (`exit 2`) before touching worktrees.
 - **Pre-flight checks**: verifies `jq`, the target multiplexer binary, the target worktree binary, a Git repo, and repo initialization (`wt config create` / `clove init`) before mutating state. Binaries are checked at call time, so `PATH` entries added later in `~/.zshrc` work normally.
@@ -45,6 +50,9 @@ An Oh My Zsh plugin that creates or reuses a Git worktree, opens it in a termina
 ## Examples
 
 ```sh
+# Open a Worktrunk worktree in whichever multiplexer you are currently inside
+wtmux feat/auth/login
+
 # Open a Worktrunk worktree in Herdr Classic (shell only)
 wthr feat/auth/login
 
@@ -59,6 +67,9 @@ worktrunk-rex pi feat/new-ui -b main -s ui-work -- --model sonnet "Build header"
 
 # Check out an existing PR in Clove + Herdr Classic
 clhr feat/pr-fix -s review
+
+# Force opening in Herdr Classic even when running inside Rex
+wthr feat/auth/login --force
 ```
 
 ## Install
@@ -98,6 +109,8 @@ plugins=(... zsh-tree-muxer)
 | `ZTM_REX_MODE` | `session` | `session` creates/reuses a Rex session per label; `window` opens a tab in the current/first session. |
 | `ZTM_REX_SERVER` | _(unset)_ | Optional Rex server target passed as `-S <server>`. |
 | `ZTM_WT_REQUIRE_PROJECT_CONFIG` | `0` | Set `1` to require `<repo>/.config/wt.toml` instead of accepting global Worktrunk config. |
+| `ZTM_DEFAULT_MUX` | _(unset)_ | Default multiplexer (`hr`/`herdr`, `hc`/`herdr-core`, `rx`/`rex`) for `wtmux`/`clmux` outside a multiplexer. |
+| `ZTM_COLOR` | `auto` | Warning color mode: `auto` (yellow when stderr is a TTY and `NO_COLOR` is unset), `always`, or `never`. |
 
 ## Multiplexer Notes
 

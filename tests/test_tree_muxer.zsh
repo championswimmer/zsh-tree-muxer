@@ -84,7 +84,7 @@ for util in sed grep cat mkdir rm zsh; do
     ln -sf "${commands[$util]}" "$MIN_BIN/$util"
   fi
 done
-if PATH="$MIN_BIN" zsh -fc "source '$PLUGIN_FILE' && typeset -f wthr wthc wtrx clhr clhc clrx worktrunk-herdr worktrunk-hc worktrunk-rex clove-herdr clove-hc clove-rex >/dev/null"; then
+if PATH="$MIN_BIN" zsh -fc "source '$PLUGIN_FILE' && typeset -f wthr wthc wtrx wtmux clhr clhc clrx clmux worktrunk-herdr worktrunk-hc worktrunk-rex worktrunk-mux clove-herdr clove-hc clove-rex clove-mux >/dev/null"; then
   pass
 else
   fail "plugin failed to load with minimal PATH"
@@ -279,13 +279,13 @@ export PATH="$FAKE_BIN"
 export WORKTRUNK_CONFIG_PATH="$WT_CFG_DIR/config.toml"
 export WORKTRUNK_SYSTEM_CONFIG_PATH="$WT_CFG_DIR/nonexistent-system.toml"
 export WORKTRUNK_PROJECT_CONFIG_PATH="$WT_CFG_DIR/nonexistent-proj.toml"
-unset ZTM_USE_TUI_COMPAT_CODING_AGENT HERDR_USE_TUI_COMPAT_CODING_AGENT ZTM_REX_MODE ZTM_REX_SERVER ZTM_WT_REQUIRE_PROJECT_CONFIG REX_CLIENT REX_BLOCK
+unset ZTM_USE_TUI_COMPAT_CODING_AGENT HERDR_USE_TUI_COMPAT_CODING_AGENT ZTM_REX_MODE ZTM_REX_SERVER ZTM_WT_REQUIRE_PROJECT_CONFIG REX_CLIENT REX_BLOCK HERDR_ENV HERDR_PANE_ID HC_TERMINAL_ID TERM_PROGRAM ZTM_DEFAULT_MUX ZTM_COLOR NO_COLOR
 
 source "$PLUGIN_FILE"
 cd "$REPO_DIR"
 
-# 3. Help flags for all 12 commands (short and expanded)
-for cmd in wthr wthc wtrx clhr clhc clrx worktrunk-herdr worktrunk-hc worktrunk-rex clove-herdr clove-hc clove-rex; do
+# 3. Help flags for all 16 commands (short and expanded)
+for cmd in wthr wthc wtrx wtmux clhr clhc clrx clmux worktrunk-herdr worktrunk-hc worktrunk-rex worktrunk-mux clove-herdr clove-hc clove-rex clove-mux; do
   out=$($cmd -h)
   assert_eq 0 $? "$cmd -h exit code"
   assert_contains "$out" "$cmd" "$cmd -h mentions command"
@@ -295,7 +295,7 @@ for cmd in wthr wthc wtrx clhr clhc clrx worktrunk-herdr worktrunk-hc worktrunk-
 done
 
 # 4. Missing args -> exit 2
-for cmd in wthr wthc wtrx clhr clhc clrx worktrunk-herdr worktrunk-hc worktrunk-rex clove-herdr clove-hc clove-rex; do
+for cmd in wthr wthc wtrx wtmux clhr clhc clrx clmux worktrunk-herdr worktrunk-hc worktrunk-rex worktrunk-mux clove-herdr clove-hc clove-rex clove-mux; do
   $cmd >/dev/null 2>&1
   assert_eq 2 $? "$cmd with no args exits 2"
   $cmd claude >/dev/null 2>&1
@@ -553,6 +553,229 @@ out=$(clove-rex claude feat/team/my-feature "Fix auth bug")
 assert_eq 0 $? "clove-rex claude exit 0"
 assert_file_contains "$LOG_DIR/calls.log" "clove:new --no-cd --json feat/team/my-feature" "clove-rex clove new"
 assert_file_contains "$LOG_DIR/calls.log" "rex:new|my-feature|-c|$CL_TARGET|--window|my-feature|--interactive|--json|--|claude|Fix auth bug" "clove-rex rex new"
+
+# 18. Cross-multiplexer blocking and suggested alternatives
+# 18a. Inside Rex
+for pair in \
+  "wthr:wtrx:wtmux" \
+  "wthc:wtrx:wtmux" \
+  "clhr:clrx:clmux" \
+  "clhc:clrx:clmux" \
+  "worktrunk-herdr:worktrunk-rex:worktrunk-mux" \
+  "clove-hc:clove-rex:clove-mux"; do
+  local cmd=${pair%%:*}
+  local rest=${pair#*:}
+  local alt=${rest%%:*}
+  local auto=${rest#*:}
+  reset_logs
+  err=$(REX_BLOCK=block:test $cmd feat/team/my-feature 2>&1)
+  assert_eq 1 $? "inside Rex: $cmd exits 1"
+  assert_contains "$err" "warning:" "inside Rex: $cmd prints warning"
+  assert_contains "$err" "Rex (rex)" "inside Rex: $cmd mentions Rex"
+  assert_contains "$err" "$alt" "inside Rex: $cmd suggests $alt"
+  assert_contains "$err" "$auto" "inside Rex: $cmd mentions $auto"
+  assert_contains "$err" "--force" "inside Rex: $cmd mentions --force"
+  assert_file_empty_or_missing "$LOG_DIR/calls.log" "inside Rex: $cmd does not invoke tools"
+done
+
+reset_logs
+out=$(REX_BLOCK=block:test wtrx feat/team/my-feature)
+assert_eq 0 $? "inside Rex: wtrx allowed"
+assert_file_contains "$LOG_DIR/calls.log" "rex:new|my-feature" "inside Rex: wtrx runs rex"
+
+reset_logs
+out=$(REX_BLOCK=block:test clrx feat/team/my-feature)
+assert_eq 0 $? "inside Rex: clrx allowed"
+assert_file_contains "$LOG_DIR/calls.log" "rex:new|my-feature" "inside Rex: clrx runs rex"
+
+# 18b. Inside Herdr Classic (HERDR_ENV=1 and HERDR_PANE_ID)
+for cmd in wthc wtrx clhc clrx; do
+  reset_logs
+  err=$(HERDR_ENV=1 $cmd feat/team/my-feature 2>&1)
+  assert_eq 1 $? "inside Herdr (HERDR_ENV=1): $cmd exits 1"
+  assert_contains "$err" "Herdr Classic" "inside Herdr: $cmd mentions Herdr Classic"
+  assert_file_empty_or_missing "$LOG_DIR/calls.log" "inside Herdr: $cmd does not invoke tools"
+
+  reset_logs
+  err=$(HERDR_PANE_ID=w1:p1 $cmd feat/team/my-feature 2>&1)
+  assert_eq 1 $? "inside Herdr (HERDR_PANE_ID): $cmd exits 1"
+  assert_file_empty_or_missing "$LOG_DIR/calls.log" "inside Herdr (HERDR_PANE_ID): $cmd does not invoke tools"
+done
+
+reset_logs
+err=$(HERDR_ENV=1 wthc feat/team/my-feature 2>&1)
+assert_contains "$err" "wthr" "inside Herdr: wthc suggests wthr"
+err=$(HERDR_ENV=1 clrx feat/team/my-feature 2>&1)
+assert_contains "$err" "clhr" "inside Herdr: clrx suggests clhr"
+
+reset_logs
+out=$(HERDR_ENV=1 wthr feat/team/my-feature)
+assert_eq 0 $? "inside Herdr: wthr allowed"
+out=$(HERDR_ENV=1 clhr feat/team/my-feature)
+assert_eq 0 $? "inside Herdr: clhr allowed"
+
+# 18c. Inside Herdr Core (HC_TERMINAL_ID)
+for cmd in wthr wtrx clhr clrx; do
+  reset_logs
+  err=$(HC_TERMINAL_ID=t5 TERM_PROGRAM=ghostty $cmd feat/team/my-feature 2>&1)
+  assert_eq 1 $? "inside Herdr Core: $cmd exits 1"
+  assert_contains "$err" "Herdr Core" "inside Herdr Core: $cmd mentions Herdr Core"
+  assert_file_empty_or_missing "$LOG_DIR/calls.log" "inside Herdr Core: $cmd does not invoke tools"
+done
+
+reset_logs
+err=$(HC_TERMINAL_ID=t5 TERM_PROGRAM=ghostty wthr feat/team/my-feature 2>&1)
+assert_contains "$err" "wthc" "inside Herdr Core: wthr suggests wthc"
+err=$(HC_TERMINAL_ID=t5 TERM_PROGRAM=ghostty clhr feat/team/my-feature 2>&1)
+assert_contains "$err" "clhc" "inside Herdr Core: clhr suggests clhc"
+
+reset_logs
+out=$(HC_TERMINAL_ID=t5 TERM_PROGRAM=ghostty wthc feat/team/my-feature)
+assert_eq 0 $? "inside Herdr Core: wthc allowed"
+out=$(HC_TERMINAL_ID=t5 TERM_PROGRAM=ghostty clhc feat/team/my-feature)
+assert_eq 0 $? "inside Herdr Core: clhc allowed"
+
+# 18d. False-positive avoidance: plain Ghostty and HERDR_USE_TUI_COMPAT_CODING_AGENT do NOT trigger detection
+for cmd in wthr wthc wtrx; do
+  reset_logs
+  out=$(TERM_PROGRAM=ghostty HERDR_USE_TUI_COMPAT_CODING_AGENT=0 $cmd feat/team/my-feature)
+  assert_eq 0 $? "plain ghostty + compat=0: $cmd not blocked"
+done
+
+# 19. Multi-marker tie-breaking using TERM_PROGRAM
+reset_logs
+out=$(REX_BLOCK=block:1 HERDR_ENV=1 TERM_PROGRAM=herdr wthr feat/team/my-feature)
+assert_eq 0 $? "tie-break herdr: wthr allowed"
+err=$(REX_BLOCK=block:1 HERDR_ENV=1 TERM_PROGRAM=herdr wtrx feat/team/my-feature 2>&1)
+assert_eq 1 $? "tie-break herdr: wtrx blocked"
+
+reset_logs
+out=$(REX_BLOCK=block:1 HERDR_ENV=1 TERM_PROGRAM=rex wtrx feat/team/my-feature)
+assert_eq 0 $? "tie-break rex: wtrx allowed"
+err=$(REX_BLOCK=block:1 HERDR_ENV=1 TERM_PROGRAM=rex wthr feat/team/my-feature 2>&1)
+assert_eq 1 $? "tie-break rex: wthr blocked"
+
+reset_logs
+out=$(REX_BLOCK=block:1 HC_TERMINAL_ID=t5 TERM_PROGRAM=ghostty wthc feat/team/my-feature)
+assert_eq 0 $? "tie-break ghostty+hc: wthc allowed"
+err=$(REX_BLOCK=block:1 HC_TERMINAL_ID=t5 TERM_PROGRAM=ghostty wtrx feat/team/my-feature 2>&1)
+assert_eq 1 $? "tie-break ghostty+hc: wtrx blocked"
+
+# 20. Warning color control (ZTM_COLOR)
+err=$(REX_BLOCK=block:1 ZTM_COLOR=always wthr feat/team/my-feature 2>&1)
+assert_contains "$err" $'\e[1;33m' "ZTM_COLOR=always emits bold yellow ANSI prefix"
+assert_contains "$err" $'\e[0m' "ZTM_COLOR=always emits ANSI reset"
+
+err=$(REX_BLOCK=block:1 ZTM_COLOR=never wthr feat/team/my-feature 2>&1)
+assert_contains "$err" "warning: wthr: blocked" "ZTM_COLOR=never emits plain warning"
+assert_not_contains "$err" $'\e[' "ZTM_COLOR=never omits ANSI escapes"
+
+err=$(REX_BLOCK=block:1 wthr feat/team/my-feature 2>&1)
+assert_not_contains "$err" $'\e[' "non-TTY auto color omits ANSI escapes"
+
+# 21. --force override in all pre-`--` positions & passthrough preservation
+reset_logs
+out=$(REX_BLOCK=block:1 wthr --force feat/team/my-feature)
+assert_eq 0 $? "REX + wthr --force <branch> exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:worktree open" "REX + wthr --force <branch> runs herdr"
+
+reset_logs
+out=$(REX_BLOCK=block:1 wthr --force claude feat/team/my-feature "hi")
+assert_eq 0 $? "REX + wthr --force <agent> <branch> exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:pane run pane-42 claude hi" "REX + wthr --force <agent> <branch> runs agent"
+
+reset_logs
+out=$(REX_BLOCK=block:1 wthr claude --force feat/team/my-feature "hi")
+assert_eq 0 $? "REX + wthr <agent> --force <branch> exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:pane run pane-42 claude hi" "REX + wthr <agent> --force <branch> runs agent"
+
+reset_logs
+out=$(REX_BLOCK=block:1 wthr feat/team/my-feature --force)
+assert_eq 0 $? "REX + wthr <branch> --force exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:worktree open" "REX + wthr <branch> --force runs herdr"
+
+reset_logs
+err=$(REX_BLOCK=block:1 wthr claude feat/team/my-feature -- --force 2>&1)
+assert_eq 1 $? "REX + wthr ... -- --force is still blocked"
+assert_file_empty_or_missing "$LOG_DIR/calls.log" "REX + wthr ... -- --force does not invoke tools"
+
+reset_logs
+out=$(REX_BLOCK=block:1 wthr --force claude feat/team/my-feature -- --force)
+assert_eq 0 $? "REX + wthr --force claude <branch> -- --force exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:pane run pane-42 claude --force" "outer --force overrides and inner --force passes through"
+
+# 22. Generic mux commands (wtmux, clmux, worktrunk-mux, clove-mux)
+reset_logs
+out=$(HERDR_ENV=1 wtmux feat/team/my-feature)
+assert_eq 0 $? "wtmux inside Herdr exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "wt:switch" "wtmux inside Herdr uses wt"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:worktree open" "wtmux inside Herdr opens herdr"
+
+reset_logs
+out=$(HERDR_ENV=1 clove-mux claude feat/team/my-feature "hi")
+assert_eq 0 $? "clove-mux inside Herdr exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "clove:new" "clove-mux inside Herdr uses clove"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:pane run pane-42 claude hi" "clove-mux inside Herdr opens herdr"
+
+reset_logs
+out=$(HC_TERMINAL_ID=t5 wtmux feat/team/my-feature)
+assert_eq 0 $? "wtmux inside Herdr Core exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "hc:run" "wtmux inside Herdr Core uses hc"
+
+reset_logs
+out=$(HC_TERMINAL_ID=t5 clmux feat/team/my-feature)
+assert_eq 0 $? "clmux inside Herdr Core exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "clove:new" "clmux inside Herdr Core uses clove"
+assert_file_contains "$LOG_DIR/calls.log" "hc:run" "clmux inside Herdr Core uses hc"
+
+reset_logs
+out=$(REX_BLOCK=block:1 wtmux feat/team/my-feature)
+assert_eq 0 $? "wtmux inside Rex exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "rex:new|my-feature" "wtmux inside Rex uses rex"
+
+reset_logs
+out=$(REX_BLOCK=block:1 worktrunk-mux claude feat/team/my-feature "hi")
+assert_eq 0 $? "worktrunk-mux inside Rex exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "rex:new|my-feature" "worktrunk-mux inside Rex uses rex"
+
+# 22b. Generic mux commands outside any multiplexer
+reset_logs
+err=$(wtmux feat/team/my-feature 2>&1)
+assert_eq 1 $? "wtmux outside mux without default exits 1"
+assert_contains "$err" "warning:" "wtmux outside mux prints warning"
+assert_contains "$err" "wthr" "wtmux outside mux suggests wthr"
+assert_contains "$err" "wthc" "wtmux outside mux suggests wthc"
+assert_contains "$err" "wtrx" "wtmux outside mux suggests wtrx"
+assert_contains "$err" "ZTM_DEFAULT_MUX" "wtmux outside mux mentions ZTM_DEFAULT_MUX"
+assert_file_empty_or_missing "$LOG_DIR/calls.log" "wtmux outside mux does not invoke tools"
+
+reset_logs
+err=$(worktrunk-mux feat/team/my-feature 2>&1)
+assert_eq 1 $? "worktrunk-mux outside mux without default exits 1"
+assert_contains "$err" "worktrunk-herdr" "worktrunk-mux outside mux suggests worktrunk-herdr"
+assert_contains "$err" "worktrunk-hc" "worktrunk-mux outside mux suggests worktrunk-hc"
+assert_contains "$err" "worktrunk-rex" "worktrunk-mux outside mux suggests worktrunk-rex"
+
+reset_logs
+out=$(ZTM_DEFAULT_MUX=rex wtmux feat/team/my-feature)
+assert_eq 0 $? "wtmux outside mux with ZTM_DEFAULT_MUX=rex exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "rex:new|my-feature" "wtmux ZTM_DEFAULT_MUX=rex uses rex"
+
+reset_logs
+out=$(ZTM_DEFAULT_MUX=herdr clmux feat/team/my-feature)
+assert_eq 0 $? "clmux outside mux with ZTM_DEFAULT_MUX=herdr exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "herdr:worktree open" "clmux ZTM_DEFAULT_MUX=herdr uses herdr"
+
+reset_logs
+out=$(ZTM_DEFAULT_MUX=hc wtmux feat/team/my-feature)
+assert_eq 0 $? "wtmux outside mux with ZTM_DEFAULT_MUX=hc exits 0"
+assert_file_contains "$LOG_DIR/calls.log" "hc:run" "wtmux ZTM_DEFAULT_MUX=hc uses hc"
+
+reset_logs
+err=$(ZTM_DEFAULT_MUX=tmux wtmux feat/team/my-feature 2>&1)
+assert_eq 1 $? "wtmux with invalid ZTM_DEFAULT_MUX exits 1"
+assert_contains "$err" "invalid ZTM_DEFAULT_MUX" "invalid ZTM_DEFAULT_MUX error message"
+assert_file_empty_or_missing "$LOG_DIR/calls.log" "invalid ZTM_DEFAULT_MUX does not invoke tools"
 
 print -r -- "Tests complete: $PASS_COUNT passed, $FAIL_COUNT failed"
 (( FAIL_COUNT == 0 ))
